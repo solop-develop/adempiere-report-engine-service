@@ -123,6 +123,16 @@ public class Service {
 					Version.IMPLEMENTATION_VERSION
 				)
 			)
+			.setAdempiereBaseVersion(
+				TextManager.getValidString(
+					Version.ADEMPIERE_BASE_VERSION
+				)
+			)
+			.setSolopCoreVersion(
+				TextManager.getValidString(
+					Version.SOLOP_CORE_VERSION
+				)
+			)
 		;
 
 		return builder;

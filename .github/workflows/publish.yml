@@ -49,6 +49,10 @@ jobs:
           echo "MAIN_VERSION=${{ github.event.release.name }}" >> src/main/java/org/spin/base/version.properties
           echo "DATE_VERSION=$(date +'%Y-%m-%d')" >> src/main/java/org/spin/base/version.properties
           echo "IMPLEMENTATION_VERSION=${{ github.event.release.tag_name }}" >> src/main/java/org/spin/base/version.properties
+          ADEMPIERE_BASE_VERSION=$(grep -oP "def adempiereCoreVersion\s*=\s*'\K[^']+" build.gradle || true)
+          SOLOP_CORE_VERSION=$(grep -oP "com\.solop\.adempiere\.tools:solop-core:\K[^\"']+" build.gradle | head -n 1 || true)
+          echo "ADEMPIERE_BASE_VERSION=${ADEMPIERE_BASE_VERSION:-unknown}" >> src/main/java/org/spin/base/version.properties
+          echo "SOLOP_CORE_VERSION=${SOLOP_CORE_VERSION:-unknown}" >> src/main/java/org/spin/base/version.properties
 
       - name: Create Release with Gradle
         run: gradle createRelease --warning-mode all --stacktrace
