@@ -196,6 +196,17 @@ jobs:
           # Set the output variable for the next step to use
           echo "tags_to_push=$TAGS" >> $GITHUB_OUTPUT
 
+      - name: Set Image Labels
+        id: image_labels
+        run: |
+          ADEMPIERE_BASE_VERSION=$(grep -oP "def adempiereCoreVersion\s*=\s*'\K[^']+" build.gradle || true)
+          if [ -z "$ADEMPIERE_BASE_VERSION" ]; then
+            ADEMPIERE_BASE_VERSION=$(grep -oP "org\.solop\.adempiere:adempiere-core:\K[^\"'\$)\s]+" build.gradle | head -n 1 || true)
+          fi
+          SOLOP_CORE_VERSION=$(grep -oP "com\.solop\.adempiere\.tools:solop-core:\K[^\"']+" build.gradle | head -n 1 || true)
+          echo "adempiere_base=${ADEMPIERE_BASE_VERSION:-unknown}" >> $GITHUB_OUTPUT
+          echo "solop_core=${SOLOP_CORE_VERSION:-unknown}" >> $GITHUB_OUTPUT
+
       - name: Push alpine image in Container Registry
         uses: docker/build-push-action@v7
         with:
@@ -205,6 +216,10 @@ jobs:
           tags: ${{ steps.set_tags_alpine.outputs.tags_to_push }}
           cache-from: type=gha,scope=ci-alpine-branch
           cache-to: type=gha,mode=min,scope=ci-alpine-branch
+          labels: |
+            org.opencontainers.image.revision=${{ github.sha }}
+            com.solop.adempiere-base=${{ steps.image_labels.outputs.adempiere_base }}
+            com.solop.solop-core=${{ steps.image_labels.outputs.solop_core }}
 
   # TODO: Download .tar and add docker image without uncompress
   # Publish docker multiplatform image in Docker Hub Registry to application
@@ -266,6 +281,17 @@ jobs:
           # Set the output variable for the next step to use
           echo "tags_to_push=$TAGS" >> $GITHUB_OUTPUT
 
+      - name: Set Image Labels
+        id: image_labels
+        run: |
+          ADEMPIERE_BASE_VERSION=$(grep -oP "def adempiereCoreVersion\s*=\s*'\K[^']+" build.gradle || true)
+          if [ -z "$ADEMPIERE_BASE_VERSION" ]; then
+            ADEMPIERE_BASE_VERSION=$(grep -oP "org\.solop\.adempiere:adempiere-core:\K[^\"'\$)\s]+" build.gradle | head -n 1 || true)
+          fi
+          SOLOP_CORE_VERSION=$(grep -oP "com\.solop\.adempiere\.tools:solop-core:\K[^\"']+" build.gradle | head -n 1 || true)
+          echo "adempiere_base=${ADEMPIERE_BASE_VERSION:-unknown}" >> $GITHUB_OUTPUT
+          echo "solop_core=${SOLOP_CORE_VERSION:-unknown}" >> $GITHUB_OUTPUT
+
       - name: Push ubuntu image in Container Registry
         uses: docker/build-push-action@v7
         with:
@@ -276,6 +302,10 @@ jobs:
           tags: ${{ steps.set_tags.outputs.tags_to_push }}
           cache-from: type=gha,scope=ci-ubuntu-branch
           cache-to: type=gha,mode=min,scope=ci-ubuntu-branch
+          labels: |
+            org.opencontainers.image.revision=${{ github.sha }}
+            com.solop.adempiere-base=${{ steps.image_labels.outputs.adempiere_base }}
+            com.solop.solop-core=${{ steps.image_labels.outputs.solop_core }}
 
 
 
