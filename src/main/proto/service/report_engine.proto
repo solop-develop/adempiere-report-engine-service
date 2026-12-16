@@ -57,6 +57,9 @@ message SystemInfo {
 	google.protobuf.Timestamp date_version = 1;
 	string main_version = 2;
 	string implementation_version = 3;
+	// libraries the service was built against
+	string adempiere_base_version = 4;
+	string solop_core_version = 5;
 }
 
 // Run Export
