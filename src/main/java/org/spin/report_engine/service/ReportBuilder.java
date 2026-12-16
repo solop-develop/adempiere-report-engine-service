@@ -481,9 +481,36 @@ public class ReportBuilder {
 				withPrintFormatId(report.getAD_PrintFormat_ID());
 			}
 			validatePrintFormat(transactionName);
+			//	Class-based report without print format / report view: the class already
+			//	produced its own output (e.g. a Jasper PDF), so there is nothing to render here.
+			if(isClassReportWithoutPrintFormat(report)) {
+				reportInfo.set(
+					ReportInfo.newEmptyInstance()
+						.withName(report.get_Translation(I_AD_Process.COLUMNNAME_Name))
+						.withDescription(report.get_Translation(I_AD_Process.COLUMNNAME_Description))
+						.withInstanceId(getInstanceId())
+				);
+				return;
+			}
 			reportInfo.set(get(transactionName));
 		});
 		return reportInfo.get();
+	}
+
+
+	/**
+	 * A report whose Java class resolves its own output (like the payroll report that runs
+	 * a Jasper process) has no print format nor report view to render with.
+	 * @param report process definition
+	 * @return true when the report has a class and no print format / report view was resolved
+	 */
+	private boolean isClassReportWithoutPrintFormat(MProcess report) {
+		return report != null
+			&& report.getAD_Process_ID() > 0
+			&& !Util.isEmpty(report.getClassname(), true)
+			&& getPrintFormatId() <= 0
+			&& getReportViewId() <= 0
+		;
 	}
 
 
