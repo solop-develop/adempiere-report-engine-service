@@ -1,0 +1,188 @@
+# When a pull request is merged into a release/* branch, merge that release
+# branch forward into develop, so develop always carries every fix and
+# improvement of the active releases.
+#
+# Flow:
+#   1. Merge the release branch into a fresh copy of develop on the runner,
+#      always keeping develop's release-versions.properties (the versions that
+#      differ per branch never travel to develop, whether they were changed
+#      through a pull request or a direct commit).
+#   2. Push that merge to the disposable branch merge-forward/<release> and
+#      open (or reuse) a pull request from it into develop. The release branch
+#      is never the PR head, so "Automatically delete head branches" can never
+#      delete it.
+#   3. Wait for the CI checks of the merge commit, which validate the combined
+#      result.
+#   4. Merge the pull request when the checks passed. When the checks fail or
+#      the merge has conflicts, the run fails and nothing is merged; the summary
+#      explains how to finish it by hand.
+#
+# Requires the secret MERGE_FORWARD_TOKEN: a token with Contents, Pull
+# requests and Workflows read/write on this repository (Workflows is needed
+# whenever a release brings changes under .github/workflows). The default
+# GITHUB_TOKEN is not used because pushes made with it do not trigger other
+# workflows, so neither the merge-forward branch nor develop would run the CI
+# or build their image, and it can never push workflow changes.
+#
+# This file must exist on every release/* branch: pull_request events read the
+# workflow from the base branch of the merged pull request.
+
+name: Merge forward release to develop
+
+on:
+  pull_request:
+    types: [closed]
+    branches:
+      - 'release/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: merge-forward-${{ github.event.pull_request.base.ref }}
+  cancel-in-progress: false
+
+env:
+  TARGET: develop
+  VERSIONS_FILE: release-versions.properties
+  BOT_NAME: merge-forward-bot
+  BOT_EMAIL: merge-forward-bot@users.noreply.github.com
+
+jobs:
+  merge-forward:
+    name: merge-forward
+    if: github.event.pull_request.merged == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      GH_TOKEN: ${{ secrets.MERGE_FORWARD_TOKEN }}
+      REPO: ${{ github.repository }}
+      SOURCE: ${{ github.event.pull_request.base.ref }}
+      ORIGINAL: ${{ github.event.pull_request.number }}
+    steps:
+      - name: Check token
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error::Secret MERGE_FORWARD_TOKEN is not configured"
+            exit 1
+          fi
+
+      - name: Check out develop
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TARGET }}
+          fetch-depth: 0
+          token: ${{ secrets.MERGE_FORWARD_TOKEN }}
+
+      - name: Merge release branch into develop
+        id: merge
+        run: |
+          set -euo pipefail
+          head="merge-forward/${SOURCE//\//-}"
+          echo "head=$head" >> "$GITHUB_OUTPUT"
+          git config user.name "$BOT_NAME"
+          git config user.email "$BOT_EMAIL"
+          git fetch origin "$SOURCE"
+
+          if git merge-base --is-ancestor "origin/$SOURCE" HEAD; then
+            echo "$TARGET already contains $SOURCE"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          pr=$(gh pr list -R "$REPO" --base "$TARGET" --head "$head" --state open \
+            --json number -q '.[0].number')
+          if [ -n "$pr" ]; then
+            committer=$(git fetch -q origin "$head" 2>/dev/null && git log -1 --format=%ce FETCH_HEAD || true)
+            if [ "$committer" != "$BOT_EMAIL" ]; then
+              echo "::warning::$head has manual commits (PR #$pr); it is not regenerated. Merge that PR first."
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+
+          git checkout -B "$head"
+          if ! git merge --no-ff --no-commit "origin/$SOURCE"; then
+            conflicts=$(git diff --name-only --diff-filter=U | grep -vx "$VERSIONS_FILE" || true)
+            if [ -n "$conflicts" ]; then
+              git merge --abort
+              {
+                echo "### Merge forward of \`$SOURCE\` into \`$TARGET\` has conflicts"
+                echo
+                echo "Conflicting files:"
+                echo "$conflicts" | sed 's/^/- /'
+                echo
+                echo "Finish it by hand:"
+                echo '```'
+                echo "git fetch origin"
+                echo "git checkout -B $head origin/$TARGET"
+                echo "git merge --no-ff origin/$SOURCE"
+                echo "git checkout origin/$TARGET -- $VERSIONS_FILE"
+                echo "# resolve the conflicts, then"
+                echo "git commit"
+                echo "git push -f origin $head"
+                echo '```'
+                echo "Then open a pull request from \`$head\` into \`$TARGET\` and merge it with a merge commit."
+              } >> "$GITHUB_STEP_SUMMARY"
+              echo "::error::Merge forward of $SOURCE into $TARGET has conflicts: $(echo $conflicts)"
+              exit 1
+            fi
+          fi
+
+          if git cat-file -e "origin/$TARGET:$VERSIONS_FILE" 2>/dev/null; then
+            git checkout "origin/$TARGET" -- "$VERSIONS_FILE"
+          fi
+          git commit --no-edit -m "Merge forward $SOURCE into $TARGET" \
+            -m "Keeps $TARGET's $VERSIONS_FILE. Triggered by #$ORIGINAL."
+          git push -f origin "$head"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Open pull request, wait for CI and merge
+        if: steps.merge.outputs.skip != 'true'
+        env:
+          HEAD_BRANCH: ${{ steps.merge.outputs.head }}
+          SHA: ${{ steps.merge.outputs.sha }}
+        run: |
+          set -euo pipefail
+          pr=$(gh pr list -R "$REPO" --base "$TARGET" --head "$HEAD_BRANCH" --state open \
+            --json number -q '.[0].number')
+          if [ -z "$pr" ]; then
+            url=$(gh pr create -R "$REPO" --base "$TARGET" --head "$HEAD_BRANCH" \
+              --title "Merge forward $SOURCE into $TARGET" \
+              --body "Automatic merge forward of \`$SOURCE\` after #$ORIGINAL was merged. \`$VERSIONS_FILE\` keeps the \`$TARGET\` values.")
+            pr=${url##*/}
+          fi
+          echo "Merge forward pull request: https://github.com/$REPO/pull/$pr" >> "$GITHUB_STEP_SUMMARY"
+
+          fail() {
+            gh pr comment "$pr" -R "$REPO" --body "$1"
+            echo "::error::$1"
+            exit 1
+          }
+
+          for i in $(seq 1 160); do
+            counts=$(gh api "repos/$REPO/commits/$SHA/check-runs?per_page=100" \
+              -q '[.check_runs[] | select(.name != "merge-forward")]
+                  | "\(length) \([.[] | select(.status != "completed")] | length)"')
+            total=${counts% *}
+            pending=${counts#* }
+            if [ "$total" -gt 0 ] && [ "$pending" = "0" ]; then break; fi
+            if [ "$total" = "0" ] && [ "$i" -ge 10 ]; then break; fi
+            sleep 30
+          done
+          [ "$pending" = "0" ] || fail "CI checks of \`$SHA\` did not finish in time; merge this pull request manually once they pass."
+
+          failed=$(gh api "repos/$REPO/commits/$SHA/check-runs?per_page=100" \
+            -q '[.check_runs[] | select(.name != "merge-forward")
+                 | select(.conclusion as $c | ["success","skipped","neutral"] | index($c) | not)
+                 | .name] | join(", ")')
+          [ -z "$failed" ] || fail "CI checks failed on \`$SHA\` ($failed); not merged automatically."
+
+          for i in $(seq 1 20); do
+            mergeable=$(gh pr view "$pr" -R "$REPO" --json mergeable -q .mergeable)
+            [ "$mergeable" != "UNKNOWN" ] && break
+            sleep 10
+          done
+          [ "$mergeable" = "MERGEABLE" ] || fail "\`$TARGET\` moved and this pull request now conflicts ($mergeable); the next merge forward regenerates it."
+
+          gh pr merge "$pr" -R "$REPO" --merge
