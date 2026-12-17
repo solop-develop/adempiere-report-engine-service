@@ -15,8 +15,12 @@ plugins {
 def grpcVersion = '1.65.1'
 def protobufVersion = '3.25.3'
 def baseVersion = '3.9.4'
-def adempiereCoreVersion = '1.9.0'
-
+// Versions that differ per branch (develop vs release/*) live in release-versions.properties.
+// The merge forward of a release/* branch into develop always keeps develop's copy of that file.
+def releaseVersions = new Properties()
+file('release-versions.properties').withInputStream { releaseVersions.load(it) }
+def adempiereCoreVersion = releaseVersions.getProperty('adempiereCoreVersion')
+def solopCoreVersion = releaseVersions.getProperty('solopCoreVersion')
 def descriptorFile = "adempiere-report-engine-service.dsc"
 
 
@@ -245,7 +249,7 @@ dependencies {
 	//	warehouse-light, distribution-light, wms-light, additional-reports, intercompany-management,
 	//	delivery-management-service, adempiere-webhook, external-store, core-tools, luy, payroll-light
 	//	and adempiere-firebase-connector
-	implementation "com.solop.adempiere.tools:solop-core:4.3.0"
+	implementation "com.solop.adempiere.tools:solop-core:${solopCoreVersion}"
 }
 
 configurations.all {
