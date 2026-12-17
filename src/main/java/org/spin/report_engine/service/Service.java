@@ -31,6 +31,7 @@ import org.compiere.model.Query;
 import org.compiere.print.MPrintFormat;
 import org.compiere.util.CacheMgt;
 import org.compiere.util.Env;
+import org.compiere.util.Msg;
 import org.compiere.util.Util;
 import org.spin.backend.grpc.report_engine.ReportColumn;
 import org.spin.backend.grpc.report_engine.ReportRow;
@@ -122,7 +123,14 @@ public class Service {
 		//	Same access as the Cache Reset process
 		Boolean isAllowed = MRole.getDefault().getProcessAccess(CACHE_RESET_PROCESS_ID);
 		if (isAllowed == null || !isAllowed) {
-			throw new AdempiereException("@AccessCannotProcess@");
+			MProcess process = MProcess.get(Env.getCtx(), CACHE_RESET_PROCESS_ID);
+			String processName = process == null || process.getAD_Process_ID() <= 0
+				? String.valueOf(CACHE_RESET_PROCESS_ID)
+				: process.get_Translation(I_AD_Process.COLUMNNAME_Name) + " (" + CACHE_RESET_PROCESS_ID + ")";
+			//	Message text only (without its tip), so the process name follows it
+			throw new AdempiereException(
+				Msg.getMsg(Env.getCtx(), "AccessCannotProcess", true).trim() + ": " + processName
+			);
 		}
 		int resetEntries;
 		if (Util.isEmpty(request.getTableName(), true)) {
