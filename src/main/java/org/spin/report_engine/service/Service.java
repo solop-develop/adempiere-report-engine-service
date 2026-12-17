@@ -25,13 +25,17 @@ import org.adempiere.core.domains.models.I_AD_Process;
 import org.adempiere.exceptions.AdempiereException;
 import org.compiere.model.MProcess;
 import org.compiere.model.MRecentItem;
+import org.compiere.model.MRole;
 import org.compiere.model.MTable;
 import org.compiere.model.Query;
 import org.compiere.print.MPrintFormat;
+import org.compiere.util.CacheMgt;
 import org.compiere.util.Env;
 import org.compiere.util.Util;
 import org.spin.backend.grpc.report_engine.ReportColumn;
 import org.spin.backend.grpc.report_engine.ReportRow;
+import org.spin.backend.grpc.report_engine.ResetCacheRequest;
+import org.spin.backend.grpc.report_engine.ResetCacheResponse;
 import org.spin.backend.grpc.report_engine.RunExportRequest;
 import org.spin.backend.grpc.report_engine.RunExportResponse;
 import org.spin.backend.grpc.report_engine.SystemInfo;
@@ -99,6 +103,38 @@ public class Service {
 			return;
 		}
 		MRecentItem.addMenuOption(Env.getCtx(), menuId, 0);
+	}
+
+
+	/** Cache Reset process (org.compiere.process.CacheReset), used as access check */
+	private static final int CACHE_RESET_PROCESS_ID = 205;
+
+	/**
+	 * Reset the cache of this service. Each JVM keeps its own cache, so the
+	 * Cache Reset process run from the client (adempiere-grpc-server) does not
+	 * reach the report engine: print formats, report views, processes and the
+	 * financial report trees (MReportTree) stay stale until they expire or the
+	 * service restarts.
+	 * @param request
+	 * @return
+	 */
+	public static ResetCacheResponse.Builder resetCache(ResetCacheRequest request) {
+		//	Same access as the Cache Reset process
+		Boolean isAllowed = MRole.getDefault().getProcessAccess(CACHE_RESET_PROCESS_ID);
+		if (isAllowed == null || !isAllowed) {
+			throw new AdempiereException("@AccessCannotProcess@");
+		}
+		int resetEntries;
+		if (Util.isEmpty(request.getTableName(), true)) {
+			//	Same as the Cache Reset process (all caches and role access)
+			resetEntries = CacheMgt.get().reset();
+			MRole.getDefault(Env.getCtx(), false).loadAccess(true);
+		} else {
+			resetEntries = CacheMgt.get().reset(request.getTableName().trim());
+		}
+		return ResetCacheResponse.newBuilder()
+			.setResetEntries(resetEntries)
+		;
 	}
 
 

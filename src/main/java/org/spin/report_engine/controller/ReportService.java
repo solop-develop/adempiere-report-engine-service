@@ -20,6 +20,8 @@ import org.spin.report_engine.service.Service;
 import org.spin.backend.grpc.report_engine.GetReportRequest;
 import org.spin.backend.grpc.report_engine.GetSystemInfoRequest;
 import org.spin.backend.grpc.report_engine.Report;
+import org.spin.backend.grpc.report_engine.ResetCacheRequest;
+import org.spin.backend.grpc.report_engine.ResetCacheResponse;
 import org.spin.backend.grpc.report_engine.RunExportRequest;
 import org.spin.backend.grpc.report_engine.RunExportResponse;
 import org.spin.backend.grpc.report_engine.SystemInfo;
@@ -76,6 +78,25 @@ public class ReportService extends ReportEngineImplBase {
 		try {
 			Report.Builder reportBuilder = Service.getView(request);
 			responseObserver.onNext(reportBuilder.build());
+			responseObserver.onCompleted();
+		} catch (Exception e) {
+			log.warning(e.getLocalizedMessage());
+			e.printStackTrace();
+			responseObserver.onError(
+				Status.INTERNAL
+					.withDescription(e.getLocalizedMessage())
+					.withCause(e)
+					.asRuntimeException()
+			);
+		}
+	}
+
+
+	@Override
+	public void resetCache(ResetCacheRequest request, StreamObserver<ResetCacheResponse> responseObserver) {
+		try {
+			ResetCacheResponse.Builder builder = Service.resetCache(request);
+			responseObserver.onNext(builder.build());
 			responseObserver.onCompleted();
 		} catch (Exception e) {
 			log.warning(e.getLocalizedMessage());
