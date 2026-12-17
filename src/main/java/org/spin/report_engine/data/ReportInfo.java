@@ -101,8 +101,30 @@ public class ReportInfo {
 		this.tableName = printFormat.getTableName();
 	}
 
+	/**
+	 * Report without print format: no columns and no rows
+	 */
+	private ReportInfo() {
+		columns = new ArrayList<ColumnInfo>();
+		rows = new ArrayList<Row>();
+		summaryRows = new ArrayList<Row>();
+		groupedRows = new ArrayList<Row>();
+		sortingItems = new ArrayList<PrintFormatItem>();
+		groupLevels = new HashMap<Integer, PrintFormatItem>();
+		level = 1;
+	}
+
 	public static ReportInfo newInstance(PrintFormat printFormat, QueryDefinition queryDefinition) {
 		return new ReportInfo(printFormat, queryDefinition);
+	}
+
+	/**
+	 * Empty report, used when the report output is resolved by its own process class
+	 * (without print format) and there is nothing to render
+	 * @return
+	 */
+	public static ReportInfo newEmptyInstance() {
+		return new ReportInfo();
 	}
 
 	public Map<Integer, PrintFormatItem> getGroupLevels() {
