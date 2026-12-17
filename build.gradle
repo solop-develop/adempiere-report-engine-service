@@ -245,7 +245,7 @@ dependencies {
 	//	warehouse-light, distribution-light, wms-light, additional-reports, intercompany-management,
 	//	delivery-management-service, adempiere-webhook, external-store, core-tools, luy, payroll-light
 	//	and adempiere-firebase-connector
-	implementation "com.solop.adempiere.tools:solop-core:4.3.0"
+	implementation "com.solop.adempiere.tools:solop-core:4.3.1-SNAPSHOT"
 }
 
 configurations.all {
