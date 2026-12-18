@@ -49,8 +49,8 @@ jobs:
           echo "MAIN_VERSION=${{ github.event.release.name }}" >> src/main/java/org/spin/base/version.properties
           echo "DATE_VERSION=$(date +'%Y-%m-%d')" >> src/main/java/org/spin/base/version.properties
           echo "IMPLEMENTATION_VERSION=${{ github.event.release.tag_name }}" >> src/main/java/org/spin/base/version.properties
-          ADEMPIERE_BASE_VERSION=$(grep -oP "def adempiereCoreVersion\s*=\s*'\K[^']+" build.gradle || true)
-          SOLOP_CORE_VERSION=$(grep -oP "com\.solop\.adempiere\.tools:solop-core:\K[^\"']+" build.gradle | head -n 1 || true)
+          ADEMPIERE_BASE_VERSION=$(grep -oP "^adempiereCoreVersion=\K.+" release-versions.properties | tr -d '\r' || true)
+          SOLOP_CORE_VERSION=$(grep -oP "^solopCoreVersion=\K.+" release-versions.properties | tr -d '\r' || true)
           echo "ADEMPIERE_BASE_VERSION=${ADEMPIERE_BASE_VERSION:-unknown}" >> src/main/java/org/spin/base/version.properties
           echo "SOLOP_CORE_VERSION=${SOLOP_CORE_VERSION:-unknown}" >> src/main/java/org/spin/base/version.properties
 
@@ -199,11 +199,8 @@ jobs:
       - name: Set Image Labels
         id: image_labels
         run: |
-          ADEMPIERE_BASE_VERSION=$(grep -oP "def adempiereCoreVersion\s*=\s*'\K[^']+" build.gradle || true)
-          if [ -z "$ADEMPIERE_BASE_VERSION" ]; then
-            ADEMPIERE_BASE_VERSION=$(grep -oP "org\.solop\.adempiere:adempiere-core:\K[^\"'\$)\s]+" build.gradle | head -n 1 || true)
-          fi
-          SOLOP_CORE_VERSION=$(grep -oP "com\.solop\.adempiere\.tools:solop-core:\K[^\"']+" build.gradle | head -n 1 || true)
+          ADEMPIERE_BASE_VERSION=$(grep -oP "^adempiereCoreVersion=\K.+" release-versions.properties | tr -d '\r' || true)
+          SOLOP_CORE_VERSION=$(grep -oP "^solopCoreVersion=\K.+" release-versions.properties | tr -d '\r' || true)
           echo "adempiere_base=${ADEMPIERE_BASE_VERSION:-unknown}" >> $GITHUB_OUTPUT
           echo "solop_core=${SOLOP_CORE_VERSION:-unknown}" >> $GITHUB_OUTPUT
 
@@ -284,11 +281,8 @@ jobs:
       - name: Set Image Labels
         id: image_labels
         run: |
-          ADEMPIERE_BASE_VERSION=$(grep -oP "def adempiereCoreVersion\s*=\s*'\K[^']+" build.gradle || true)
-          if [ -z "$ADEMPIERE_BASE_VERSION" ]; then
-            ADEMPIERE_BASE_VERSION=$(grep -oP "org\.solop\.adempiere:adempiere-core:\K[^\"'\$)\s]+" build.gradle | head -n 1 || true)
-          fi
-          SOLOP_CORE_VERSION=$(grep -oP "com\.solop\.adempiere\.tools:solop-core:\K[^\"']+" build.gradle | head -n 1 || true)
+          ADEMPIERE_BASE_VERSION=$(grep -oP "^adempiereCoreVersion=\K.+" release-versions.properties | tr -d '\r' || true)
+          SOLOP_CORE_VERSION=$(grep -oP "^solopCoreVersion=\K.+" release-versions.properties | tr -d '\r' || true)
           echo "adempiere_base=${ADEMPIERE_BASE_VERSION:-unknown}" >> $GITHUB_OUTPUT
           echo "solop_core=${SOLOP_CORE_VERSION:-unknown}" >> $GITHUB_OUTPUT
 
