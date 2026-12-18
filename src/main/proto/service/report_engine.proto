@@ -47,6 +47,25 @@ service ReportEngine {
 			}
 		};
 	}
+
+	//	Reset the cache of this service (its own JVM), e.g. after changing
+	//	print formats, report views, processes or account trees
+	rpc ResetCache(ResetCacheRequest) returns (ResetCacheResponse) {
+		option (google.api.http) = {
+			post: "/v1/report-engine/cache/reset"
+			body: "*"
+		};
+	}
+}
+
+// Reset Cache
+message ResetCacheRequest {
+	// optional: reset only the caches of this table (e.g. AD_PrintFormat), empty resets all
+	string table_name = 1;
+}
+message ResetCacheResponse {
+	// number of cache entries removed
+	int32 reset_entries = 1;
 }
 
 message GetSystemInfoRequest {
@@ -57,6 +76,9 @@ message SystemInfo {
 	google.protobuf.Timestamp date_version = 1;
 	string main_version = 2;
 	string implementation_version = 3;
+	// libraries the service was built against
+	string adempiere_base_version = 4;
+	string solop_core_version = 5;
 }
 
 // Run Export

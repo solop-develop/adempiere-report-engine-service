@@ -14,6 +14,12 @@ on:
     types:
       - created
 
+# Avoid piling up parallel runs if the release event fires more than once for
+# the same tag; don't cancel an in-flight publish, just serialize them.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.release.tag_name }}
+  cancel-in-progress: false
+
 jobs:
 
   # Build dist application adempiere-report-engine-service
@@ -26,7 +32,7 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Setup Java JDK 17
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v6
         with:
           distribution: 'temurin'
           java-package: 'jdk'
@@ -43,6 +49,10 @@ jobs:
           echo "MAIN_VERSION=${{ github.event.release.name }}" >> src/main/java/org/spin/base/version.properties
           echo "DATE_VERSION=$(date +'%Y-%m-%d')" >> src/main/java/org/spin/base/version.properties
           echo "IMPLEMENTATION_VERSION=${{ github.event.release.tag_name }}" >> src/main/java/org/spin/base/version.properties
+          ADEMPIERE_BASE_VERSION=$(grep -oP "^adempiereCoreVersion=\K.+" release-versions.properties | tr -d '\r' || true)
+          SOLOP_CORE_VERSION=$(grep -oP "^solopCoreVersion=\K.+" release-versions.properties | tr -d '\r' || true)
+          echo "ADEMPIERE_BASE_VERSION=${ADEMPIERE_BASE_VERSION:-unknown}" >> src/main/java/org/spin/base/version.properties
+          echo "SOLOP_CORE_VERSION=${SOLOP_CORE_VERSION:-unknown}" >> src/main/java/org/spin/base/version.properties
 
       - name: Create Release with Gradle
         run: gradle createRelease --warning-mode all --stacktrace
@@ -64,7 +74,7 @@ jobs:
           ls -la flat_artifacts/
 
       - name: Upload Artifacts
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v7
         with:
           name: release-artifacts
           path: flat_artifacts/*
@@ -87,20 +97,20 @@ jobs:
         run: |
           tree artifacts
 
-      - name: Upload to GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ github.event.release.tag_name }}
-          files: |
-            artifacts/adempiere-report-engine-service.dsc
-            artifacts/env.yaml
-            artifacts/envoy.yaml
-            artifacts/adempiere-report-engine-service.zip.MD5
-            artifacts/adempiere-report-engine-service.zip
-            artifacts/adempiere-report-engine-service.tar.MD5
-            artifacts/adempiere-report-engine-service.tar
+      - name: Upload binaries
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload "${{ github.event.release.tag_name }}" \
+            artifacts/adempiere-report-engine-service.dsc \
+            artifacts/env.yaml \
+            artifacts/envoy.yaml \
+            artifacts/adempiere-report-engine-service.zip.MD5 \
+            artifacts/adempiere-report-engine-service.zip \
+            artifacts/adempiere-report-engine-service.tar.MD5 \
+            artifacts/adempiere-report-engine-service.tar \
+            --clobber \
+            --repo "${{ github.repository }}"
 
 
 
@@ -152,6 +162,11 @@ jobs:
           tree artifacts
           unzip artifacts/adempiere-report-engine-service.zip -d docker/
 
+      # Required for cache-to: type=gha — the default "docker" buildx driver
+      # can't export cache, only the "docker-container" driver this sets up.
+      - name: Setup Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
       - name: Login to Container Registry
         uses: docker/login-action@v4
         with:
@@ -181,6 +196,14 @@ jobs:
           # Set the output variable for the next step to use
           echo "tags_to_push=$TAGS" >> $GITHUB_OUTPUT
 
+      - name: Set Image Labels
+        id: image_labels
+        run: |
+          ADEMPIERE_BASE_VERSION=$(grep -oP "^adempiereCoreVersion=\K.+" release-versions.properties | tr -d '\r' || true)
+          SOLOP_CORE_VERSION=$(grep -oP "^solopCoreVersion=\K.+" release-versions.properties | tr -d '\r' || true)
+          echo "adempiere_base=${ADEMPIERE_BASE_VERSION:-unknown}" >> $GITHUB_OUTPUT
+          echo "solop_core=${SOLOP_CORE_VERSION:-unknown}" >> $GITHUB_OUTPUT
+
       - name: Push alpine image in Container Registry
         uses: docker/build-push-action@v7
         with:
@@ -188,6 +211,12 @@ jobs:
           file: docker/alpine.Dockerfile
           push: true
           tags: ${{ steps.set_tags_alpine.outputs.tags_to_push }}
+          cache-from: type=gha,scope=ci-alpine-branch
+          cache-to: type=gha,mode=min,scope=ci-alpine-branch
+          labels: |
+            org.opencontainers.image.revision=${{ github.sha }}
+            com.solop.adempiere-base=${{ steps.image_labels.outputs.adempiere_base }}
+            com.solop.solop-core=${{ steps.image_labels.outputs.solop_core }}
 
   # TODO: Download .tar and add docker image without uncompress
   # Publish docker multiplatform image in Docker Hub Registry to application
@@ -249,6 +278,14 @@ jobs:
           # Set the output variable for the next step to use
           echo "tags_to_push=$TAGS" >> $GITHUB_OUTPUT
 
+      - name: Set Image Labels
+        id: image_labels
+        run: |
+          ADEMPIERE_BASE_VERSION=$(grep -oP "^adempiereCoreVersion=\K.+" release-versions.properties | tr -d '\r' || true)
+          SOLOP_CORE_VERSION=$(grep -oP "^solopCoreVersion=\K.+" release-versions.properties | tr -d '\r' || true)
+          echo "adempiere_base=${ADEMPIERE_BASE_VERSION:-unknown}" >> $GITHUB_OUTPUT
+          echo "solop_core=${SOLOP_CORE_VERSION:-unknown}" >> $GITHUB_OUTPUT
+
       - name: Push ubuntu image in Container Registry
         uses: docker/build-push-action@v7
         with:
@@ -257,6 +294,12 @@ jobs:
           platforms: linux/amd64,linux/amd64/v2,linux/arm64/v8
           push: true
           tags: ${{ steps.set_tags.outputs.tags_to_push }}
+          cache-from: type=gha,scope=ci-ubuntu-branch
+          cache-to: type=gha,mode=min,scope=ci-ubuntu-branch
+          labels: |
+            org.opencontainers.image.revision=${{ github.sha }}
+            com.solop.adempiere-base=${{ steps.image_labels.outputs.adempiere_base }}
+            com.solop.solop-core=${{ steps.image_labels.outputs.solop_core }}
 
 
 
@@ -350,3 +393,5 @@ jobs:
           platforms: linux/amd64,linux/amd64/v2,linux/arm64/v8
           push: true
           tags: ${{ steps.set_proxy_tags.outputs.tags_to_push }}
+          cache-from: type=gha,scope=ci-proxy-branch
+          cache-to: type=gha,mode=min,scope=ci-proxy-branch

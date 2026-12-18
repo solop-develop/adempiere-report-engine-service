@@ -46,6 +46,12 @@ public final class Version
 
 	public static String IMPLEMENTATION_VERSION = "1.0.0-dev";
 
+	/** adempiere-base (adempiere-core) this build was compiled against, written by the workflow from build.gradle */
+	public static String ADEMPIERE_BASE_VERSION = "unknown";
+
+	/** solop-core this build was compiled against, written by the workflow from build.gradle */
+	public static String SOLOP_CORE_VERSION = "unknown";
+
 	static {
 		ClassLoader loader = Version.class.getClassLoader();
 		InputStream inputStream = loader.getResourceAsStream("org/spin/base/version.properties");
@@ -62,6 +68,12 @@ public final class Version
 				}
 				if (properties.containsKey("IMPLEMENTATION_VERSION")) {
 					IMPLEMENTATION_VERSION = properties.getProperty("IMPLEMENTATION_VERSION");
+				}
+				if (properties.containsKey("ADEMPIERE_BASE_VERSION")) {
+					ADEMPIERE_BASE_VERSION = properties.getProperty("ADEMPIERE_BASE_VERSION");
+				}
+				if (properties.containsKey("SOLOP_CORE_VERSION")) {
+					SOLOP_CORE_VERSION = properties.getProperty("SOLOP_CORE_VERSION");
 				}
 			} catch (IOException e) {
 				// file does not exists
@@ -89,6 +101,14 @@ public final class Version
 
 	public static String getImplementationVersion() {
 		return IMPLEMENTATION_VERSION;
+	}
+
+	public static String getAdempiereBaseVersion() {
+		return ADEMPIERE_BASE_VERSION;
+	}
+
+	public static String getSolopCoreVersion() {
+		return SOLOP_CORE_VERSION;
 	}
 
 }	//	Adempiere
