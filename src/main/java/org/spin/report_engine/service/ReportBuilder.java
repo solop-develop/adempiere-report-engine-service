@@ -542,13 +542,15 @@ public class ReportBuilder {
 
 	private void validatePrintFormat(String transactionName) {
 		if(getPrintFormatId() <= 0 && getReportViewId() > 0) {
+			//	Print format of the report view: of the session client first, then of system
 			final int somePrintFormatId = new Query(
 				Env.getCtx(),
 				I_AD_PrintFormat.Table_Name,
-				I_AD_PrintFormat.COLUMNNAME_AD_ReportView_ID + " = ?",
+				I_AD_PrintFormat.COLUMNNAME_AD_ReportView_ID + " = ? "
+					+ "AND " + I_AD_PrintFormat.COLUMNNAME_AD_Client_ID + " IN (0, ?)",
 				transactionName
 			)
-				.setParameters(getReportViewId())
+				.setParameters(getReportViewId(), Env.getAD_Client_ID(Env.getCtx()))
 				.setOnlyActiveRecords(true)
 				.setOrderBy(I_AD_PrintFormat.COLUMNNAME_AD_Client_ID + " DESC, " + I_AD_PrintFormat.COLUMNNAME_IsDefault + " DESC")
 				.firstId()
