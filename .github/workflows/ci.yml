@@ -54,7 +54,17 @@ jobs:
 
   build-ci:
     name: Build ADempiere Report Engine
+    # Every branch of this repository is already built by its push: building the pull request too
+    # would run each commit twice. Forks still run, and so does release/**, because some of its
+    # commits only trigger the pull_request event.
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name != github.repository ||
+      startsWith(github.head_ref, 'release/')
     runs-on: ubuntu-latest
+    outputs:
+      is_have_secrets: ${{ steps.check_docker_hub_secrets_job.outputs.is_have_secrets }}
+      is_have_proxy_secrets: ${{ steps.check_proxy_secrets_job.outputs.is_have_secrets }}
     timeout-minutes: 20
     steps:
       - name: Check out the repo
@@ -141,6 +151,8 @@ jobs:
           cache-from: type=gha,scope=ci-alpine-branch
           cache-to: type=gha,mode=min,scope=ci-alpine-branch
 
+      # Its branch image is disabled below, but publish.yml still publishes it on each release: a
+      # broken Dockerfile has to fail here and not when the version is already released.
       - name: Validate Ubuntu image (build, no push)
         if: steps.docker-changes.outputs.docker == 'true'
         uses: docker/build-push-action@v7
@@ -163,19 +175,27 @@ jobs:
           cache-from: type=gha,scope=ci-proxy-branch
           cache-to: type=gha,mode=min,scope=ci-proxy-branch
 
-  # Check secrets to push image in docker hub registry
-  check-docker-secrets:
-    name: Check if the registry information was set on secrets and variables
-    needs:
-      - build-ci
-    runs-on: ubuntu-latest
-    outputs:
-      is_have_secrets: ${{ steps.check_docker_hub_secrets_job.outputs.is_have_secrets }}
-    steps:
-      - id: check_docker_hub_secrets_job
+      # Steps instead of their own jobs: each job waits for a runner and starts a new machine.
+      - name: Check if the registry information was set on secrets and variables
+        id: check_docker_hub_secrets_job
         run: |
           if [[ "${{ vars.DOCKER_REGISTRY }}" != "" && \
                 "${{ vars.DOCKER_REPO }}" != "" && \
+                "${{ secrets.DOCKER_USERNAME }}" != "" && \
+                "${{ secrets.DOCKER_TOKEN }}" != "" ]]; \
+          then
+            echo "Secrets to use a container registry are configured in the repo"
+            echo "is_have_secrets=true" >> $GITHUB_OUTPUT
+          else
+            echo "Secrets to use a container registry were not configured in the repo"
+            echo "is_have_secrets=false" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Check if the proxy registry information was set on secrets and variables
+        id: check_proxy_secrets_job
+        run: |
+          if [[ "${{ vars.DOCKER_REGISTRY }}" != "" && \
+                "${{ vars.DOCKER_REPO_PROXY }}" != "" && \
                 "${{ secrets.DOCKER_USERNAME }}" != "" && \
                 "${{ secrets.DOCKER_TOKEN }}" != "" ]]; \
           then
@@ -190,10 +210,10 @@ jobs:
   push-alpine-image-ci:
     name: Push docker alpine image to Container Registry (CI)
     needs:
-      - check-docker-secrets
+      - build-ci
     # Only run if the secrets exist and it's a push to main, or a manual trigger (workflow_dispatch)
     if: >-
-      needs.check-docker-secrets.outputs.is_have_secrets == 'true' &&
+      needs.build-ci.outputs.is_have_secrets == 'true' &&
       (
         github.ref_name == 'main' ||
         github.ref_name == 'master' ||
@@ -274,128 +294,108 @@ jobs:
             com.solop.adempiere-base=${{ steps.image_labels.outputs.adempiere_base }}
             com.solop.solop-core=${{ steps.image_labels.outputs.solop_core }}
 
-  # Publish docker image multiplatform in Docker Hub Registry to application
-  push-ubuntu-image-ci:
-    name: Push docker ubuntu multiplatform image to Container Registry (CI)
-    needs:
-      - check-docker-secrets
-    # Only run if the secrets exist and it's a push to main, or a manual trigger (workflow_dispatch)
-    if: >-
-      needs.check-docker-secrets.outputs.is_have_secrets == 'true' &&
-      (
-        github.ref_name == 'main' ||
-        github.ref_name == 'master' ||
-        github.ref_name == 'bugfix' ||
-        github.ref_name == 'bugfix-*' ||
-        github.ref_name == 'feature' ||
-        github.ref_name == 'feat-*' ||
-        github.ref_name == 'develop' ||
-        startsWith(github.ref_name, 'release/') ||
-        startsWith(github.ref_name, 'releases/') ||
-        github.ref_name == 'updates' ||
-        github.ref_name == 'feature/adempiere-base' ||
-        github.event_name == 'workflow_dispatch'
-      )
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - name: Check out the repo
-        uses: actions/checkout@v7
-
-      - name: Download dist artifacts
-        uses: actions/download-artifact@v8
-        with:
-          name: release-artifacts
-          path: artifacts/
-
-      - name: Unzip Asset
-        run: |
-          tree artifacts
-          unzip artifacts/adempiere-report-engine-service.zip -d docker/
-
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@v4
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
-
-      - name: Login to GitHub Container Registry
-        uses: docker/login-action@v4
-        with:
-          # CONFIGURE DOCKER SECRETS INTO REPOSITORY
-          registry: ${{ vars.DOCKER_REGISTRY }}
-          username: ${{ secrets.DOCKER_USERNAME }}
-          password: ${{ secrets.DOCKER_TOKEN }}
-
-      - name: Set Docker Tags
-        id: set_tags
-        run: |
-          # Get branch name and clean it for Docker tags
-          BRANCH_NAME="${{ github.ref_name }}"
-          # clean branch name (clear invalid characters to Docker tags)
-          CLEAN_BRANCH_NAME=$(echo "$BRANCH_NAME" | sed 's/[^a-zA-Z0-9._-]/-/g')
-
-          # Set the tag with branch name
-          TAGS="${{ vars.DOCKER_REGISTRY }}/${{ vars.DOCKER_REPO }}:$CLEAN_BRANCH_NAME"
-
-          # Set the output variable for the next step to use
-          echo "tags_to_push=$TAGS" >> $GITHUB_OUTPUT
-
-      - name: Set Image Labels
-        id: image_labels
-        run: |
-          ADEMPIERE_BASE_VERSION=$(grep -oP "^adempiereCoreVersion=\K.+" release-versions.properties | tr -d '\r' || true)
-          SOLOP_CORE_VERSION=$(grep -oP "^solopCoreVersion=\K.+" release-versions.properties | tr -d '\r' || true)
-          echo "adempiere_base=${ADEMPIERE_BASE_VERSION:-unknown}" >> $GITHUB_OUTPUT
-          echo "solop_core=${SOLOP_CORE_VERSION:-unknown}" >> $GITHUB_OUTPUT
-
-      - name: Push image in Container Registry
-        uses: docker/build-push-action@v7
-        with:
-          context: .
-          file: docker/ubuntu.Dockerfile
-          platforms: linux/amd64,linux/amd64/v2
-          # platforms: linux/amd64,linux/amd64/v2,linux/arm64/v8
-          push: true
-          tags: ${{ steps.set_tags.outputs.tags_to_push }}
-          cache-from: type=gha,scope=ci-ubuntu-branch
-          cache-to: type=gha,mode=min,scope=ci-ubuntu-branch
-          labels: |
-            org.opencontainers.image.revision=${{ github.sha }}
-            com.solop.adempiere-base=${{ steps.image_labels.outputs.adempiere_base }}
-            com.solop.solop-core=${{ steps.image_labels.outputs.solop_core }}
-
-  # Check secrets to push image in docker hub registry
-  check-proxy-docker-secrets:
-    name: Check if Container Registry registry information was set on secrets
-    needs:
-      - build-ci
-    runs-on: ubuntu-latest
-    outputs:
-      is_have_secrets: ${{ steps.check_secret_job.outputs.is_have_secrets }}
-    steps:
-      - id: check_secret_job
-        run: |
-          if [[ "${{ vars.DOCKER_REGISTRY }}" != "" && \
-                "${{ vars.DOCKER_REPO_PROXY }}" != "" && \
-                "${{ secrets.DOCKER_USERNAME }}" != "" && \
-                "${{ secrets.DOCKER_TOKEN }}" != "" ]]; \
-          then
-            echo "Secrets to use a container registry are configured in the repo"
-            echo "is_have_secrets=true" >> $GITHUB_OUTPUT
-          else
-            echo "Secrets to use a container registry were not configured in the repo"
-            echo "is_have_secrets=false" >> $GITHUB_OUTPUT
-          fi
+  # Disabled, not removed: the deployments only use the alpine image of a branch. Uncomment this
+  # job to publish the Ubuntu one again.
+  #
+  # # Publish docker image multiplatform in Docker Hub Registry to application
+  # push-ubuntu-image-ci:
+  #   name: Push docker ubuntu multiplatform image to Container Registry (CI)
+  #   needs:
+  #     - build-ci
+  #   # Only run if the secrets exist and it's a push to main, or a manual trigger (workflow_dispatch)
+  #   if: >-
+  #     needs.build-ci.outputs.is_have_secrets == 'true' &&
+  #     (
+  #       github.ref_name == 'main' ||
+  #       github.ref_name == 'master' ||
+  #       github.ref_name == 'bugfix' ||
+  #       github.ref_name == 'bugfix-*' ||
+  #       github.ref_name == 'feature' ||
+  #       github.ref_name == 'feat-*' ||
+  #       github.ref_name == 'develop' ||
+  #       startsWith(github.ref_name, 'release/') ||
+  #       startsWith(github.ref_name, 'releases/') ||
+  #       github.ref_name == 'updates' ||
+  #       github.ref_name == 'feature/adempiere-base' ||
+  #       github.event_name == 'workflow_dispatch'
+  #     )
+  #   runs-on: ubuntu-latest
+  #   timeout-minutes: 20
+  #   steps:
+  #     - name: Check out the repo
+  #       uses: actions/checkout@v7
+  #
+  #     - name: Download dist artifacts
+  #       uses: actions/download-artifact@v8
+  #       with:
+  #         name: release-artifacts
+  #         path: artifacts/
+  #
+  #     - name: Unzip Asset
+  #       run: |
+  #         tree artifacts
+  #         unzip artifacts/adempiere-report-engine-service.zip -d docker/
+  #
+  #     - name: Set up QEMU
+  #       uses: docker/setup-qemu-action@v4
+  #
+  #     - name: Set up Docker Buildx
+  #       uses: docker/setup-buildx-action@v4
+  #
+  #     - name: Login to GitHub Container Registry
+  #       uses: docker/login-action@v4
+  #       with:
+  #         # CONFIGURE DOCKER SECRETS INTO REPOSITORY
+  #         registry: ${{ vars.DOCKER_REGISTRY }}
+  #         username: ${{ secrets.DOCKER_USERNAME }}
+  #         password: ${{ secrets.DOCKER_TOKEN }}
+  #
+  #     - name: Set Docker Tags
+  #       id: set_tags
+  #       run: |
+  #         # Get branch name and clean it for Docker tags
+  #         BRANCH_NAME="${{ github.ref_name }}"
+  #         # clean branch name (clear invalid characters to Docker tags)
+  #         CLEAN_BRANCH_NAME=$(echo "$BRANCH_NAME" | sed 's/[^a-zA-Z0-9._-]/-/g')
+  #
+  #         # Set the tag with branch name
+  #         TAGS="${{ vars.DOCKER_REGISTRY }}/${{ vars.DOCKER_REPO }}:$CLEAN_BRANCH_NAME"
+  #
+  #         # Set the output variable for the next step to use
+  #         echo "tags_to_push=$TAGS" >> $GITHUB_OUTPUT
+  #
+  #     - name: Set Image Labels
+  #       id: image_labels
+  #       run: |
+  #         ADEMPIERE_BASE_VERSION=$(grep -oP "^adempiereCoreVersion=\K.+" release-versions.properties | tr -d '\r' || true)
+  #         SOLOP_CORE_VERSION=$(grep -oP "^solopCoreVersion=\K.+" release-versions.properties | tr -d '\r' || true)
+  #         echo "adempiere_base=${ADEMPIERE_BASE_VERSION:-unknown}" >> $GITHUB_OUTPUT
+  #         echo "solop_core=${SOLOP_CORE_VERSION:-unknown}" >> $GITHUB_OUTPUT
+  #
+  #     - name: Push image in Container Registry
+  #       uses: docker/build-push-action@v7
+  #       with:
+  #         context: .
+  #         file: docker/ubuntu.Dockerfile
+  #         platforms: linux/amd64,linux/amd64/v2
+  #         # platforms: linux/amd64,linux/amd64/v2,linux/arm64/v8
+  #         push: true
+  #         tags: ${{ steps.set_tags.outputs.tags_to_push }}
+  #         cache-from: type=gha,scope=ci-ubuntu-branch
+  #         cache-to: type=gha,mode=min,scope=ci-ubuntu-branch
+  #         labels: |
+  #           org.opencontainers.image.revision=${{ github.sha }}
+  #           com.solop.adempiere-base=${{ steps.image_labels.outputs.adempiere_base }}
+  #           com.solop.solop-core=${{ steps.image_labels.outputs.solop_core }}
 
   # Publish docker image multiplatform in Docker Hub Registry to application
   push-grpc-proxy-image-ci:
     name: Push grpc-proxy docker image to Container Registry
     needs:
-      - check-proxy-docker-secrets
+      - build-ci
     # Only run if the secrets exist and it's a push to main, or a manual trigger (workflow_dispatch)
     if: >-
-      needs.check-proxy-docker-secrets.outputs.is_have_secrets == 'true' &&
+      needs.build-ci.outputs.is_have_proxy_secrets == 'true' &&
       (
         github.ref_name == 'main' ||
         github.ref_name == 'master' ||
